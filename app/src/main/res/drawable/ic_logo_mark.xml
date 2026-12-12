@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  关于页展示用：与启动图标同一套图形，但自带圆角底，单独拿出来也是完整的。
+
+  这里的图形就是"标准尺寸"：关于页按整个 108 视口原样显示。
+  自适应启动图标只显示 108 视口中间的 72×72 并放大到图标尺寸（等于放大 1.5 倍），
+  所以 ic_launcher_foreground 把图形缩到了 2/3，两个入口看起来才是同一个大小。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <path android:pathData="M24,0 L84,0 C97.25,0 108,10.75 108,24 L108,84 C108,97.25 97.25,108 84,108 L24,108 C10.75,108 0,97.25 0,84 L0,24 C0,10.75 10.75,0 24,0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="18"
+                android:startY="6"
+                android:endX="86"
+                android:endY="104"
+                android:startColor="#FF1A2740"
+                android:endColor="#FF0A1220" />
+        </aapt:attr>
+    </path>
+
+    <!-- 左翼 -->
+    <path
+        android:pathData="M26,57 C33,38 45,32 54,46"
+        android:strokeColor="#FFFFC661"
+        android:strokeWidth="7"
+        android:strokeLineCap="round" />
+    <!-- 右翼 -->
+    <path
+        android:pathData="M82,57 C75,38 63,32 54,46"
+        android:strokeColor="#FFF0A32B"
+        android:strokeWidth="7"
+        android:strokeLineCap="round" />
+
+    <!-- 基准线 -->
+    <path
+        android:pathData="M27,71 L49,71"
+        android:strokeColor="#FF3DD6C4"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M59,71 L81,71"
+        android:strokeColor="#FF3DD6C4"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round" />
+</vector>

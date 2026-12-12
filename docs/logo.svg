@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108" role="img" aria-labelledby="logo-title">
+  <title id="logo-title">PetrelToken</title>
+  <defs>
+    <linearGradient id="iconBg" gradientUnits="userSpaceOnUse" x1="18" y1="6" x2="86" y2="104">
+      <stop offset="0" stop-color="#1A2740"/>
+      <stop offset="1" stop-color="#0A1220"/>
+    </linearGradient>
+  </defs>
+  <path d="M24,0 L84,0 C97.25,0 108,10.75 108,24 L108,84 C108,97.25 97.25,108 84,108 L24,108 C10.75,108 0,97.25 0,84 L0,24 C0,10.75 10.75,0 24,0 Z"
+        fill="url(#iconBg)"/>
+  <path d="M26,57 C33,38 45,32 54,46" fill="none" stroke="#FFC661" stroke-width="7" stroke-linecap="round"/>
+  <path d="M82,57 C75,38 63,32 54,46" fill="none" stroke="#F0A32B" stroke-width="7" stroke-linecap="round"/>
+  <path d="M27,71 L49,71" stroke="#3DD6C4" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M59,71 L81,71" stroke="#3DD6C4" stroke-width="3.2" stroke-linecap="round"/>
+</svg>

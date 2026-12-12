@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  海燕：两道粗弧线在中心相接，形成展翼的"∨"；下方两段短线是账本基准线。
+  用描边而不是实心三角，小尺寸下才不会被误读成播放键或警告图标。
+
+  尺寸按 2/3 缩小（相对 ic_logo_mark）：自适应图标只显示 108 视口中间的 72×72
+  再放大到图标尺寸，等于放大 1.5 倍；不缩回来，桌面图标里的海燕就会比关于页
+  大一整圈，两处看起来像两个不同的 logo。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 左翼 -->
+    <path
+        android:pathData="M35.3,56 C40,43.3 48,39.3 54,48.7"
+        android:strokeColor="#FFFFC661"
+        android:strokeWidth="4.7"
+        android:strokeLineCap="round" />
+    <!-- 右翼 -->
+    <path
+        android:pathData="M72.7,56 C68,43.3 60,39.3 54,48.7"
+        android:strokeColor="#FFF0A32B"
+        android:strokeWidth="4.7"
+        android:strokeLineCap="round" />
+
+    <!-- 基准线 -->
+    <path
+        android:pathData="M36,65.3 L50.7,65.3"
+        android:strokeColor="#FF3DD6C4"
+        android:strokeWidth="2.13"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M57.3,65.3 L72,65.3"
+        android:strokeColor="#FF3DD6C4"
+        android:strokeWidth="2.13"
+        android:strokeLineCap="round" />
+</vector>
