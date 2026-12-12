@@ -11,6 +11,7 @@
   <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.0.21-9A5B00?style=flat-square&labelColor=0B1526" alt="Kotlin 2.0.21"></a>
   <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Compose-Material%203-1F4E79?style=flat-square&labelColor=0B1526" alt="Jetpack Compose"></a>
   <img src="https://img.shields.io/badge/version-0.1.0-3F4E66?style=flat-square&labelColor=0B1526" alt="version 0.1.0">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0F766E?style=flat-square&labelColor=0B1526" alt="MIT License"></a>
 </p>
 
 > 到点自动签到，把散落在 CodeBuddy、WorkBuddy、Trae 多个账号里的积分记在同一本账上。
@@ -20,7 +21,7 @@ PetrelToken 是一款 Android 端的多平台积分台账：设好时间后，�
 全程没有后端服务器：凭据经 Android Keystore 加密后只保存在本机，账号、账单与日志都不离开设备，采集脚本对 authorization、cookie、token 等敏感请求头只保留长度与前缀，网络请求仅走 HTTPS。
 
 > [!NOTE]
-> 本项目是非官方工具，与 CodeBuddy、WorkBuddy、Trae 官方无关，仅供学习交流与个人账号管理，请遵守各平台服务条款。
+> 本项目是非官方工具，与 CodeBuddy、WorkBuddy、Trae 官方无关，请遵守各平台服务条款。
 
 ## 自动签到
 
@@ -123,12 +124,12 @@ app/src/main/java/com/petrel/token/
 - 依赖网页端接口，平台改版可能导致同步或签到失败，需要随接口调整解析逻辑。
 - 当前为 `0.1.0` 预览版本，功能与数据库结构仍可能变动。
 
-## 声明
+## 许可证
 
-本项目仅供学习交流，暂未指定开源许可证。
+本项目基于 [MIT License](LICENSE) 开源，Copyright (c) 2026 PetrelCode。
 
 ---
 
 <div align="center">
-  <sub>PetrelCode · 2026 · 仅供学习交流</sub>
+  <sub>PetrelCode · 2026 · MIT License</sub>
 </div>
