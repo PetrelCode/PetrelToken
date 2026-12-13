@@ -31,6 +31,15 @@ object Providers {
     fun groupOf(provider: String): String =
         if (isCodeBuddyFamily(provider)) GROUP_CODEBUDDY else GROUP_TRAE
 
+    /**
+     * 两个产品是否共用同一套账号标识，决定加账号时要不要互相判重。
+     *
+     * CodeBuddy 与 WorkBuddy 是同一个 ID 体系（同一个 UID 就是同一个人），
+     * 所以两边要互相校验；Trae 用自己的 UserID，只在 Trae 内部比较。
+     */
+    fun sameAccountSpace(a: String, b: String): Boolean =
+        if (isCodeBuddyFamily(a) && isCodeBuddyFamily(b)) true else a == b
+
     /** 某个分类下允许添加哪些产品 */
     fun providersIn(group: String): List<String> =
         if (group == GROUP_TRAE) listOf(TRAE) else listOf(CODEBUDDY, WORKBUDDY)

@@ -299,14 +299,25 @@ private fun PetrelApp(
     /** 添加账号成功后回到「我的」，并直接打开账号管理页 */
     var backToAccounts by remember { mutableStateOf(false) }
 
+    /**
+     * 这次登录是从账号管理页点进来的。
+     *
+     * 登录页会整屏覆盖、把「我的」页整块移出组合，账号管理页的显隐状态跟着丢掉；
+     * 不记这一笔，返回时就只剩「我的」首屏，等于把用户从列表里踢了出去。
+     */
+    var loginFromAccounts by remember { mutableStateOf(false) }
+
     if (traeLogin) {
         TraeLoginScreen(
             onExit = {
                 traeLogin = false
                 tab = TAB_PROFILE
+                backToAccounts = loginFromAccounts
+                loginFromAccounts = false
             },
             onSaved = {
                 traeLogin = false
+                loginFromAccounts = false
                 backToAccounts = true
                 tab = TAB_PROFILE
                 onAccountSaved(Providers.TRAE)
@@ -321,9 +332,12 @@ private fun PetrelApp(
             onExit = {
                 smsLoginProvider = null
                 tab = TAB_PROFILE
+                backToAccounts = loginFromAccounts
+                loginFromAccounts = false
             },
             onSaved = {
                 smsLoginProvider = null
+                loginFromAccounts = false
                 backToAccounts = true
                 tab = TAB_PROFILE
                 onAccountSaved(loginProvider)
@@ -341,10 +355,14 @@ private fun PetrelApp(
             onExit = {
                 probeProvider = null
                 tab = TAB_PROFILE
+                backToAccounts = loginFromAccounts
+                loginFromAccounts = false
             },
             onSaved = {
                 probeProvider = null
+                loginFromAccounts = false
                 tab = TAB_PROFILE
+                backToAccounts = true
                 onAccountSaved(current)
             }
         )
@@ -360,13 +378,18 @@ private fun PetrelApp(
             when (tab) {
                 TAB_PROFILE -> ProfileScreen(
                     onAddAccount = { provider ->
+                        loginFromAccounts = true
                         when (provider) {
                             Providers.TRAE -> traeLogin = true
                             Providers.CODEBUDDY, Providers.WORKBUDDY -> smsLoginProvider = provider
                             else -> probeProvider = provider
                         }
                     },
-                    onOpenProbe = { probeProvider = Providers.CODEBUDDY },
+                    onOpenProbe = {
+                        // 版本号进的是调试工具，退出回「我的」首屏即可
+                        loginFromAccounts = false
+                        probeProvider = Providers.CODEBUDDY
+                    },
                     openAccounts = backToAccounts,
                     onAccountsOpened = { backToAccounts = false },
                 )

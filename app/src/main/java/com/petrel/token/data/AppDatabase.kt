@@ -21,7 +21,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     // v5：新增 login_account（多账号），凭据仍不进库
     // v6：login_account 增加 phone（服务端昵称/手机号），有迁移，老数据不丢
     // v7：login_account 增加 avatarUrl（服务端头像），有迁移
-    version = 7,
+    // v8：login_account 增加 uid（平台账号唯一标识，用于判重），有迁移
+    version = 8,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -52,6 +53,12 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE login_account ADD COLUMN uid TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun get(context: Context): AppDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -59,7 +66,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "petrel-token.db"
                 )
-                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     // 其余版本间没有迁移：本地库只是云端数据的缓存，丢了大不了重同步一次
                     .fallbackToDestructiveMigration()
                     .build().also { instance = it }

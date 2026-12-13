@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -51,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.annotation.DrawableRes
 import com.petrel.token.R
 import com.petrel.token.data.Providers
@@ -568,5 +570,61 @@ internal fun SubPageHeader(
                 platformStyle = PlatformTextStyle(includeFontPadding = false),
             ),
         )
+    }
+}
+
+/**
+ * 「这个账号已经添加过」的确认框。
+ *
+ * 三个登录入口（短信登录、Trae Cookie、网页调试保存）共用：
+ * 合并 = 沿用已有账号的 id 与历史数据，只把登录态换成这次的新凭据；
+ * 取消 = 这次登录作废，不写账号也不写凭据。
+ */
+@Composable
+internal fun AccountDuplicateDialog(
+    existingName: String,
+    onMerge: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = CARD_BG),
+            border = BorderStroke(1.dp, CARD_BORDER),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        ) {
+            Column(Modifier.padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 12.dp)) {
+                Text("账号已存在", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = TEXT)
+                Text(
+                    "「$existingName」已经在列表里，平台返回的是同一个账号。",
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = TEXT_BODY,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+                Text(
+                    "合并数据：沿用这个账号（用量与签到记录保留），登录态换成这次的新登录；" +
+                        "如果它是在另一个产品下添加的同一账号，产品会一起切换，余额在下次同步后更新。\n" +
+                        "取消添加：这次登录不保存。",
+                    fontSize = 11.sp,
+                    lineHeight = 17.sp,
+                    color = TEXT_MUTED,
+                    modifier = Modifier.padding(top = 10.dp),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("取消添加", fontSize = 13.sp, color = TEXT_BODY)
+                    }
+                    TextButton(onClick = onMerge) {
+                        Text("合并数据", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = TEXT)
+                    }
+                }
+            }
+        }
     }
 }

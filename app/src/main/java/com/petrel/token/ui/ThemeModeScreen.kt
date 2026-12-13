@@ -1,5 +1,6 @@
 package com.petrel.token.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,9 @@ internal fun ThemeModeScreen(
     onBack: () -> Unit,
     onPick: (ThemeMode) -> Unit,
 ) {
+    // 系统返回键/手势回到「我的」
+    BackHandler { onBack() }
+
     Column(Modifier.fillMaxSize().background(PAGE_BG)) {
         SubPageHeader("显示模式", onBack, modifier = Modifier.padding(start = 14.dp))
 

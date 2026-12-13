@@ -1,6 +1,7 @@
 package com.petrel.token.ui
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -638,6 +639,9 @@ private enum class LogKind { OK, PARTIAL, FAIL }
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CheckinLogScreen(onBack: () -> Unit) {
+    // 系统返回键/手势回到签到页
+    BackHandler { onBack() }
+
     val ctx = LocalContext.current
     var entries by remember { mutableStateOf(Settings.checkinLog(ctx)) }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {

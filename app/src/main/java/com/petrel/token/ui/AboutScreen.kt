@@ -1,5 +1,6 @@
 package com.petrel.token.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -54,6 +55,9 @@ fun AboutScreen(onBack: () -> Unit, onOpenProbe: () -> Unit = {}) {
         PrivacyScreen(onBack = { showPrivacy = false })
         return
     }
+
+    // 系统返回键/手势回到「我的」
+    BackHandler { onBack() }
 
     LaunchedEffect(hintTick) {
         if (hint != null) {

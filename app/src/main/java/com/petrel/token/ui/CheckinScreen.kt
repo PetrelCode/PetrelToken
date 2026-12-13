@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings as AndroidSettings
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -51,6 +52,9 @@ import java.util.Locale
  */
 @Composable
 fun CheckinScreen(onBack: () -> Unit) {
+    // 系统返回键/手势回到「我的」
+    BackHandler { onBack() }
+
     val ctx = LocalContext.current
 
     var autoCheckin by remember { mutableStateOf(Settings.autoCheckin(ctx)) }

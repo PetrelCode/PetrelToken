@@ -1,5 +1,6 @@
 package com.petrel.token.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,6 +32,9 @@ import androidx.compose.ui.unit.sp
  */
 @Composable
 fun PrivacyScreen(onBack: () -> Unit) {
+    // 系统返回键/手势也回到「关于」
+    BackHandler { onBack() }
+
     Column(Modifier.fillMaxSize().background(PAGE_BG)) {
         SubPageHeader("隐私政策", onBack, modifier = Modifier.padding(start = 14.dp))
 

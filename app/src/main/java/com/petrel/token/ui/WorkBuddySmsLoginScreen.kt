@@ -1,6 +1,7 @@
 ﻿package com.petrel.token.ui
 
 import android.webkit.WebSettings
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -77,6 +78,9 @@ internal fun SmsLoginScreen(
     onExit: () -> Unit,
     onSaved: (String) -> Unit,
 ) {
+    // 系统返回键/手势和左上角箭头同一个出口
+    BackHandler { onExit() }
+
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val palette = paletteOf(provider)
@@ -94,6 +98,9 @@ internal fun SmsLoginScreen(
     var cookieMode by remember { mutableStateOf(false) }
     var cookieText by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+
+    /** 平台返回同一个账号时的待定结果：合并还是取消，由用户决定 */
+    var duplicate by remember { mutableStateOf<AccountStore.SaveResult.Duplicate?>(null) }
 
     LaunchedEffect(cooldown) {
         if (cooldown > 0) {
@@ -290,8 +297,16 @@ internal fun SmsLoginScreen(
                                 }
                             }
                             loggingIn = false
-                            result.onSuccess { onSaved(it.nickname) }
-                                .onFailure { error = it.message ?: "登录失败" }
+                            result.onSuccess { saved ->
+                                when (saved) {
+                                    is AccountStore.SaveResult.Added ->
+                                        onSaved(saved.account.nickname)
+
+                                    // 同一个平台账号已经加过：停下来问用户合并还是取消
+                                    is AccountStore.SaveResult.Duplicate ->
+                                        duplicate = saved
+                                }
+                            }.onFailure { error = it.message ?: "登录失败" }
                         }
                     }
                 }
@@ -369,6 +384,25 @@ internal fun SmsLoginScreen(
             }
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    duplicate?.let { dup ->
+        AccountDuplicateDialog(
+            existingName = dup.existing.nickname.ifBlank { Providers.label(provider) },
+            onMerge = {
+                duplicate = null
+                loggingIn = true
+                scope.launch {
+                    val merged = withContext(Dispatchers.IO) {
+                        runCatching { AccountStore.merge(ctx, dup.pending, dup.existing) }
+                    }
+                    loggingIn = false
+                    merged.onSuccess { onSaved(it.nickname) }
+                        .onFailure { error = it.message ?: "合并失败" }
+                }
+            },
+            onDismiss = { duplicate = null },
+        )
     }
 }
 

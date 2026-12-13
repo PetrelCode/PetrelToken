@@ -18,7 +18,13 @@ import org.json.JSONObject
  */
 object Profiles {
 
-    data class Info(val nickname: String, val phone: String, val avatarUrl: String = "")
+    data class Info(
+        val nickname: String,
+        val phone: String,
+        val avatarUrl: String = "",
+        /** 平台账号唯一标识：CodeBuddy / WorkBuddy 是 UID，Trae 是 UserID */
+        val uid: String = "",
+    )
 
     private const val ACCOUNTS_PATH = "/console/accounts"
     private const val TRAE_USER_INFO = "/cloudide/api/v3/trae/GetUserInfo"
@@ -51,7 +57,8 @@ object Profiles {
         val text = CodeBuddyClient(ua, endpoints.origin, cookie).get(ACCOUNTS_PATH)
         val root = JSONObject(text)
         if (root.optInt("code", -1) != 0) return null
-        val accounts = root.optJSONObject("data")?.optJSONArray("accounts") ?: return null
+        val data = root.optJSONObject("data")
+        val accounts = data?.optJSONArray("accounts") ?: return null
         val me = accounts.optJSONObject(0) ?: return null
 
         return Info(
@@ -62,11 +69,29 @@ object Profiles {
                     .firstNotNullOfOrNull { me.optString(it).trim().ifBlank { null } }
                     .orEmpty()
             ),
+            uid = firstUid(me, data),
         )
     }
 
+    /**
+     * 取平台侧的账号标识。
+     *
+     * 两个产品的字段名不统一（UID / userId / user_id 都出现过），按优先级取第一个非空值；
+     * 取不到就返回空串 —— 此时不做判重，行为退回旧版（允许重复添加）。
+     */
+    private fun firstUid(vararg sources: JSONObject?): String =
+        sources.filterNotNull()
+            .firstNotNullOfOrNull { obj ->
+                listOf("uid", "UID", "userId", "userID", "user_id", "UserId", "id")
+                    .firstNotNullOfOrNull { key ->
+                        obj.optString(key).trim().ifBlank { null }?.takeIf { it != "0" }
+                    }
+            }
+            .orEmpty()
+
     private fun fetchTrae(cookie: String): Info? {
-        val resp = TraeClient(cookie).post(TRAE_USER_INFO, TRAE_USER_INFO_BODY)
+        val client = TraeClient(cookie)
+        val resp = client.post(TRAE_USER_INFO, TRAE_USER_INFO_BODY)
         if (resp.code != 200) return null
         val root = runCatching { JSONObject(resp.body) }.getOrNull() ?: return null
         val result = root.optJSONObject("Result") ?: return null
@@ -76,6 +101,11 @@ object Profiles {
             phone = result.optString("NonPlainTextMobile").trim(),
             // 实测 Result.AvatarUrl 就是 passport 头像全地址，带 ~128x128.image 规格后缀
             avatarUrl = normalizeAvatarUrl(result.optString("AvatarUrl")),
+            // JWT 里的 data.id 就是 UserID（签到接口的 x-user-id 用的也是它）
+            uid = client.userId()
+                ?: listOf("UserID", "userID", "UserId", "UID", "uid", "user_id")
+                    .firstNotNullOfOrNull { result.optString(it).trim().ifBlank { null } }
+                    .orEmpty(),
         )
     }
 

@@ -1,5 +1,6 @@
 package com.petrel.token.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,6 +59,9 @@ internal fun TraeLoginScreen(
     onExit: () -> Unit,
     onSaved: () -> Unit,
 ) {
+    // 系统返回键/手势和左上角箭头同一个出口
+    BackHandler { onExit() }
+
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val palette = paletteOf(Providers.TRAE)
@@ -65,6 +69,9 @@ internal fun TraeLoginScreen(
     var text by remember { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+
+    /** 平台返回同一个账号时的待定结果：合并还是取消，由用户决定 */
+    var duplicate by remember { mutableStateOf<AccountStore.SaveResult.Duplicate?>(null) }
 
     Column(Modifier.fillMaxSize().background(PAGE_BG).statusBarsPadding()) {
         BackButton(onExit, Modifier.padding(start = 14.dp, top = 6.dp))
@@ -137,8 +144,13 @@ internal fun TraeLoginScreen(
                                     }
                                 }
                                 saving = false
-                                result.onSuccess { onSaved() }
-                                    .onFailure { error = it.message ?: "保存失败" }
+                                result.onSuccess { saved ->
+                                    when (saved) {
+                                        is AccountStore.SaveResult.Added -> onSaved()
+                                        // 同 UserID 已经有账号：问用户合并还是取消
+                                        is AccountStore.SaveResult.Duplicate -> duplicate = saved
+                                    }
+                                }.onFailure { error = it.message ?: "保存失败" }
                             }
                         },
                         enabled = text.isNotBlank() && !saving,
@@ -172,6 +184,25 @@ internal fun TraeLoginScreen(
 
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    duplicate?.let { dup ->
+        AccountDuplicateDialog(
+            existingName = dup.existing.nickname.ifBlank { Providers.label(Providers.TRAE) },
+            onMerge = {
+                duplicate = null
+                saving = true
+                scope.launch {
+                    val merged = withContext(Dispatchers.IO) {
+                        runCatching { AccountStore.merge(ctx, dup.pending, dup.existing) }
+                    }
+                    saving = false
+                    merged.onSuccess { onSaved() }
+                        .onFailure { error = it.message ?: "合并失败" }
+                }
+            },
+            onDismiss = { duplicate = null },
+        )
     }
 }
 

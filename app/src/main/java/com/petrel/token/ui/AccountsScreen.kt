@@ -1,5 +1,6 @@
 package com.petrel.token.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -62,6 +63,9 @@ fun AccountsScreen(
     onAddAccount: (provider: String) -> Unit,
     vm: ProfileViewModel = viewModel()
 ) {
+    // 系统返回键/手势回到「我的」
+    BackHandler { onBack() }
+
     val accounts by vm.accounts.collectAsStateWithLifecycle()
     val stats by vm.stats.collectAsStateWithLifecycle()
 

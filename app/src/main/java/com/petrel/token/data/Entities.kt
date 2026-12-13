@@ -21,6 +21,13 @@ data class LoginAccountEntity(
     val phone: String = "",
     /** 服务端返回的头像地址（Trae 是 passport CDN，公开可直接加载），没有就退回品牌图标 */
     val avatarUrl: String = "",
+    /**
+     * 平台侧的用户唯一标识：CodeBuddy / WorkBuddy 是 UID，Trae 是 UserID。
+     *
+     * 只在本机用来判重（同一个 UID 不再添加第二行）；老数据没有这个字段，
+     * 下次同步刷新资料时补上。
+     */
+    val uid: String = "",
     val createdAt: Long,
 )
 

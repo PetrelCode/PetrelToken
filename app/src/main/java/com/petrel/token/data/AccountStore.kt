@@ -22,39 +22,119 @@ object AccountStore {
     private const val KEY_BOOTSTRAPPED = "legacy_accounts_bootstrapped"
 
     /**
-     * 保存一个新账号。
+     * 一次登录的中间结果：资料已经拿到，凭据还**没有**落库。
      *
-     * cookie 直接传整串，由这里负责加密；
-     * 顺便去服务端取一次昵称和手机号（取不到就用本地默认名，不影响保存）。
+     * 重复账号要先问用户「合并还是取消」，所以不能在拿到结论前写任何东西。
+     */
+    data class Pending(
+        val provider: String,
+        val cookie: String,
+        val userAgent: String?,
+        val nickname: String,
+        val phone: String,
+        val avatarUrl: String,
+        val uid: String,
+    )
+
+    sealed interface SaveResult {
+        data class Added(val account: LoginAccountEntity) : SaveResult
+
+        /** 同一平台账号（同 UID）已经存在：等用户选择合并还是取消 */
+        data class Duplicate(
+            val pending: Pending,
+            val existing: LoginAccountEntity,
+        ) : SaveResult
+    }
+
+    /**
+     * 保存一个新账号前的准备。
+     *
+     * cookie 直接传整串，由这里负责归一化与加密；
+     * 顺便去服务端取一次昵称、手机号、头像和 UID。
      *
      * userAgent：粘贴登录时必须带上浏览器 UA（服务端按 UA 校验会话），
      * 手机号登录传 null，用 App 默认 UA。
+     *
+     * 判重按「同一账号空间 + 同 UID」：CodeBuddy 与 WorkBuddy 共用一个 UID 体系，
+     * 互相也要校验；Trae 用自己的 UserID，只在 Trae 内部比较。
      */
     suspend fun save(
         context: Context,
         provider: String,
         cookie: String,
         userAgent: String? = null,
-    ): LoginAccountEntity {
+    ): SaveResult {
         val db = AppDatabase.get(context)
-        val id = Providers.newAccountId(provider)
         val header = normalizeCookieHeader(cookie)
-        CredentialStore.setCredential(context, id, header)
-        if (!userAgent.isNullOrBlank()) {
-            CredentialStore.setUserAgent(context, id, userAgent)
-        }
-
         val info = Profiles.fetch(context, provider, header, userAgent)
-        val row = LoginAccountEntity(
-            id = id,
+        val pending = Pending(
             provider = provider,
+            cookie = header,
+            userAgent = userAgent,
             nickname = info?.nickname?.takeIf { it.isNotBlank() }
                 ?: defaultNickname(context, provider),
             phone = info?.phone.orEmpty(),
             avatarUrl = info?.avatarUrl.orEmpty(),
+            uid = info?.uid.orEmpty(),
+        )
+
+        val uid = pending.uid
+        val existing = if (uid.isBlank()) null else {
+            db.logins().all().firstOrNull {
+                it.uid == uid && Providers.sameAccountSpace(it.provider, provider)
+            }
+        }
+        return if (existing != null) {
+            SaveResult.Duplicate(pending, existing)
+        } else {
+            SaveResult.Added(commit(context, pending))
+        }
+    }
+
+    /** 真正落库：账号行 + 加密凭据 */
+    private suspend fun commit(context: Context, pending: Pending): LoginAccountEntity {
+        val id = Providers.newAccountId(pending.provider)
+        CredentialStore.setCredential(context, id, pending.cookie)
+        if (!pending.userAgent.isNullOrBlank()) {
+            CredentialStore.setUserAgent(context, id, pending.userAgent)
+        }
+        val row = LoginAccountEntity(
+            id = id,
+            provider = pending.provider,
+            nickname = pending.nickname,
+            phone = pending.phone,
+            avatarUrl = pending.avatarUrl,
+            uid = pending.uid,
             createdAt = System.currentTimeMillis(),
         )
-        db.logins().upsert(row)
+        AppDatabase.get(context).logins().upsert(row)
+        return row
+    }
+
+    /**
+     * 用户选择「合并数据」：沿用已有账号的 id，只把登录态换成这次的新凭据。
+     *
+     * 余额、用量、签到记录都留在原账号上，不需要搬数据。
+     * 跨产品命中（CodeBuddy ↔ WorkBuddy 同一 UID）时把 provider 切成这次登录的产品：
+     * 登录态是分域的，凭据必须跟着产品走；余额与积分包会在下一次同步时刷新成新产品的数字。
+     */
+    suspend fun merge(
+        context: Context,
+        pending: Pending,
+        existing: LoginAccountEntity,
+    ): LoginAccountEntity {
+        CredentialStore.setCredential(context, existing.id, pending.cookie)
+        if (!pending.userAgent.isNullOrBlank()) {
+            CredentialStore.setUserAgent(context, existing.id, pending.userAgent)
+        }
+        val row = existing.copy(
+            provider = pending.provider,
+            nickname = pending.nickname.ifBlank { existing.nickname },
+            phone = pending.phone.ifBlank { existing.phone },
+            avatarUrl = pending.avatarUrl.ifBlank { existing.avatarUrl },
+            uid = pending.uid.ifBlank { existing.uid },
+        )
+        AppDatabase.get(context).logins().upsert(row)
         return row
     }
 
@@ -66,12 +146,16 @@ object AccountStore {
         userAgent: String? = null,
     ) {
         val info = Profiles.fetch(context, login.provider, cookie, userAgent) ?: return
-        if (info.nickname.isBlank() && info.phone.isBlank() && info.avatarUrl.isBlank()) return
+        if (info.nickname.isBlank() && info.phone.isBlank() &&
+            info.avatarUrl.isBlank() && info.uid.isBlank()
+        ) return
         AppDatabase.get(context).logins().upsert(
             login.copy(
                 nickname = info.nickname.ifBlank { login.nickname },
                 phone = info.phone.ifBlank { login.phone },
                 avatarUrl = info.avatarUrl.ifBlank { login.avatarUrl },
+                // 老账号没有 uid，同步一次就补上，之后才能参与判重
+                uid = info.uid.ifBlank { login.uid },
             )
         )
     }

@@ -64,6 +64,7 @@ import com.petrel.token.data.Providers
 import com.petrel.token.net.Endpoints
 import com.petrel.token.net.SiteCookies
 import com.petrel.token.net.WorkBuddyEndpoints
+import com.petrel.token.ui.AccountDuplicateDialog
 import com.petrel.token.ui.BrandIcon
 import com.petrel.token.ui.CARD_BORDER
 import com.petrel.token.ui.DIVIDER
@@ -333,6 +334,8 @@ private fun ProbeWebPage(
     var detail by remember { mutableStateOf<Capture?>(null) }
     var showSave by remember { mutableStateOf(false) }
     var cookieText by remember { mutableStateOf("") }
+    /** 平台返回同一个账号时的待定结果：合并还是取消，由用户决定 */
+    var duplicate by remember { mutableStateOf<AccountStore.SaveResult.Duplicate?>(null) }
     val scope = rememberCoroutineScope()
     val siteProvider = providerOf(address)
 
@@ -487,14 +490,42 @@ private fun ProbeWebPage(
                             SiteCookies.clearAllSites()
                             showSave = false
                             cookieText = ""
-                            note("已保存「${saved.nickname}」")
-                            onSaved(saved.nickname)
+                            when (saved) {
+                                is AccountStore.SaveResult.Added -> {
+                                    note("已保存「${saved.account.nickname}」")
+                                    onSaved(saved.account.nickname)
+                                }
+                                // 同一个账号已经存在：先问用户合并还是取消
+                                is AccountStore.SaveResult.Duplicate -> duplicate = saved
+                            }
                         }.onFailure {
                             note("保存失败：${it.message}")
                         }
                     }
                 }
             }
+        )
+    }
+
+    duplicate?.let { dup ->
+        AccountDuplicateDialog(
+            existingName = dup.existing.nickname,
+            onMerge = {
+                duplicate = null
+                scope.launch {
+                    val merged = withContext(Dispatchers.IO) {
+                        runCatching { AccountStore.merge(ctx, dup.pending, dup.existing) }
+                    }
+                    merged.onSuccess {
+                        note("已合并到「${it.nickname}」")
+                        onSaved(it.nickname)
+                    }.onFailure { note("合并失败：${it.message}") }
+                }
+            },
+            onDismiss = {
+                duplicate = null
+                note("已取消添加")
+            },
         )
     }
 }

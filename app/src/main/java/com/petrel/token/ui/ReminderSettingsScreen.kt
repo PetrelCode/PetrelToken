@@ -3,6 +3,7 @@ package com.petrel.token.ui
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -80,6 +81,9 @@ import kotlin.math.abs
  */
 @Composable
 fun ReminderSettingsScreen(onBack: () -> Unit) {
+    // 系统返回键/手势回到「我的」
+    BackHandler { onBack() }
+
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
