@@ -10,7 +10,7 @@
   <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-8.0%2B-0F766E?style=flat-square&labelColor=0B1526" alt="Android 8.0+"></a>
   <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.0.21-9A5B00?style=flat-square&labelColor=0B1526" alt="Kotlin 2.0.21"></a>
   <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Compose-Material%203-1F4E79?style=flat-square&labelColor=0B1526" alt="Jetpack Compose"></a>
-  <img src="https://img.shields.io/badge/version-0.1.0-3F4E66?style=flat-square&labelColor=0B1526" alt="version 0.1.0">
+  <img src="https://img.shields.io/badge/version-0.1.1-3F4E66?style=flat-square&labelColor=0B1526" alt="version 0.1.1">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0F766E?style=flat-square&labelColor=0B1526" alt="MIT License"></a>
 </p>
 
@@ -122,7 +122,7 @@ app/src/main/java/com/petrel/token/
 
 - 仅支持 CodeBuddy / WorkBuddy 与 Trae 两类平台，其余平台暂未适配。
 - 依赖网页端接口，平台改版可能导致同步或签到失败，需要随接口调整解析逻辑。
-- 当前为 `0.1.0` 预览版本，功能与数据库结构仍可能变动。
+- 当前为 `0.1.1` 预览版本，功能与数据库结构仍可能变动。
 
 ## 许可证
 
