@@ -72,6 +72,18 @@ android {
     }
 }
 
+// release 产物按应用名 + 版本号命名：PetrelToken-0.1.1.apk
+androidComponents {
+    onVariants { variant ->
+        if (variant.buildType == "release") {
+            variant.outputs.forEach { output ->
+                (output as com.android.build.api.variant.impl.VariantOutputImpl)
+                    .outputFileName.set("PetrelToken-${output.versionName.get()}.apk")
+            }
+        }
+    }
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
