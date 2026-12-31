@@ -260,7 +260,8 @@ private fun AddAccountDialog(
                             BrandIcon(provider)
                             Spacer(Modifier.width(12.dp))
                             Text(
-                                Providers.label(provider),
+                                if (provider == Providers.CODEBUDDY) "Workbuddy Code"
+                                else Providers.label(provider),
                                 fontSize = 14.sp,
                                 color = TEXT,
                                 modifier = Modifier.weight(1f),

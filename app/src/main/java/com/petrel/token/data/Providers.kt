@@ -12,7 +12,7 @@ object Providers {
     const val TRAE = "TRAE"
 
     /** 页面上的分组标题 */
-    const val GROUP_CODEBUDDY = "CodeBuddy / WorkBuddy"
+    const val GROUP_CODEBUDDY = "Workbuddy"
     const val GROUP_TRAE = "Trae"
 
     fun label(provider: String): String = when (provider) {

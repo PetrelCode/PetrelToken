@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -129,16 +130,13 @@ internal fun SmsLoginScreen(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Image(
-                    painter = painterResource(
-                        if (isWorkBuddy) R.drawable.ic_brand_workbuddy
-                        else R.drawable.ic_brand_codebuddy
-                    ),
-                    contentDescription = null,
-                    modifier = Modifier.size(56.dp),
-                )
-                Spacer(Modifier.width(14.dp))
                 if (isWorkBuddy) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_brand_workbuddy),
+                        contentDescription = null,
+                        modifier = Modifier.size(56.dp),
+                    )
+                    Spacer(Modifier.width(14.dp))
                     Image(
                         painter = painterResource(R.drawable.ic_workbuddy_wordmark),
                         contentDescription = "WorkBuddy",
@@ -147,10 +145,14 @@ internal fun SmsLoginScreen(
                     )
                 } else {
                     Image(
-                        painter = painterResource(R.drawable.ic_codebuddy_wordmark),
-                        contentDescription = "CodeBuddy",
-                        colorFilter = ColorFilter.tint(TEXT),
-                        modifier = Modifier.height(42.dp),
+                        painter = painterResource(
+                            if (AppTheme.dark) R.drawable.ic_workbuddy_code_logo_dark
+                            else R.drawable.ic_workbuddy_code_logo
+                        ),
+                        contentDescription = "Workbuddy Code",
+                        modifier = Modifier
+                            .height(56.dp)
+                            .aspectRatio(450.32f / 140f),
                     )
                 }
             }

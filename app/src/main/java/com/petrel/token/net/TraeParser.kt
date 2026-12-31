@@ -113,36 +113,62 @@ object TraeParser {
     )
 
     /**
-     * 会话级用量明细。
+     * 会话级用量明细（新接口 query_user_usage_primary）。
      *
      * 注意粒度和 CodeBuddy 不同：CodeBuddy 是单次请求一条，Trae 是一个会话一条。
-     * requestId 入库时加 "trae-" 前缀避免和 CodeBuddy 的 UUID 撞主键。
-     * `user_input_preview` 是用户 prompt，刻意不入库。
+     * requestId 取 primary_aggregation_id（会话 id）；跨天会话在不同日期区间会返回不同用量，
+     * 逐日拉取时由调用方拼上日期前缀保证同会话跨天不撞主键。
+     *
+     * 返回体：{ has_more, next_cursor, total, items: [ { primary_aggregation_id, usage_amount,
+     * last_occurred_at(毫秒), models: [{ model, model_display_name }], ... } ] }
+     * 每个 item 的 usage_amount 是会话在本次查询区间内的积分消耗。
      */
-    fun parseUsage(json: String): Pair<Int, List<UsageRow>> {
-        val root = runCatching { JSONObject(json) }.getOrNull() ?: return 0 to emptyList()
-        val total = root.optInt("total", 0)
-        val arr = root.optJSONArray("user_usage_group_by_sessions") ?: JSONArray()
+    data class UsagePage(
+        val rows: List<UsageRow>,
+        val hasMore: Boolean,
+        val nextCursor: String,
+    )
+
+    fun parseUsagePrimary(json: String): UsagePage {
+        val root = runCatching { JSONObject(json) }.getOrNull()
+            ?: return UsagePage(emptyList(), false, "")
+        val arr = root.optJSONArray("items") ?: JSONArray()
 
         val zone = ZoneId.systemDefault()
         val rows = ArrayList<UsageRow>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
-            val sessionId = o.optString("session_id")
-            if (sessionId.isBlank()) continue
-            val seconds = o.optLong("usage_time", 0L)
-            val at = if (seconds > 0) seconds * 1000 else 0L
+            val id = o.optString("primary_aggregation_id")
+            if (id.isBlank()) continue
+
+            // last_occurred_at 是毫秒；兼容极端情况下返回秒
+            var at = o.optLong("last_occurred_at", 0L)
+            if (at in 1 until 1_000_000_000_000L) at *= 1000
             val local = if (at > 0) Instant.ofEpochMilli(at).atZone(zone) else null
 
+            val models = o.optJSONArray("models")
+            val firstModel = models?.optJSONObject(0)
+            val model = firstModel?.optString("model").orEmpty()
+                .ifBlank { firstModel?.optString("model_display_name").orEmpty() }
+
+            var credit = o.optDouble("usage_amount", 0.0)
+            if (credit <= 0.0) {
+                credit = o.optJSONObject("billing_source_usage_count")?.optDouble("trae", 0.0) ?: 0.0
+            }
+
             rows += UsageRow(
-                requestId = sessionId,
-                credit = o.optDouble("credits_float", 0.0),
-                model = o.optString("model_name"),
+                requestId = id,
+                credit = credit,
+                model = model,
                 requestAt = at,
                 dayKey = local?.toLocalDate()?.toString() ?: "",
                 monthKey = local?.let { "%04d-%02d".format(it.year, it.monthValue) } ?: "",
             )
         }
-        return total to rows
+        return UsagePage(
+            rows = rows,
+            hasMore = root.optBoolean("has_more", false),
+            nextCursor = root.optString("next_cursor", ""),
+        )
     }
 }

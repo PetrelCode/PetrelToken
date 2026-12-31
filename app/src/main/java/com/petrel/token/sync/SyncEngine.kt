@@ -2,6 +2,7 @@ package com.petrel.token.sync
 
 import android.content.Context
 import android.util.Log
+import androidx.room.withTransaction
 import com.petrel.token.data.AccountEntity
 import com.petrel.token.data.AccountStore
 import com.petrel.token.data.AppDatabase
@@ -21,11 +22,18 @@ import com.petrel.token.net.TraeParser
 import com.petrel.token.net.codeBuddyUserAgent
 import com.petrel.token.net.endpointsOf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 /**
@@ -346,11 +354,18 @@ class SyncEngine(context: Context) {
         db.buckets().upsertAll(buckets)
         db.buckets().pruneOthers(accountId, buckets.map { it.kind })
 
-        // ---- 会话级用量明细 ----
-        val usageFetched = fetchTraeUsage(accountId, client)
-        val inserted = db.usage().insertAll(usageFetched.values.toList())
-        val newEvents = inserted.count { it != -1L }
-        val purged = db.usage().deleteBefore(accountId, now - RETENTION_DAYS * DAY_MS)
+        // ---- 会话级用量明细（新接口，逐日拉取）----
+        val usageEnd = LocalDate.now()
+        val usageStart = traeUsageStartDate(usageEnd)
+        val usageFetched = fetchTraeUsage(accountId, client, usageStart, usageEnd)
+        val existingIds = db.usage().ids(accountId).toSet()
+        // 整批替换，避免旧接口留下的同会话记录挡住新数据、或跨天会话金额变化后不更新
+        db.withTransaction {
+            db.usage().deleteByAccount(accountId)
+            db.usage().insertAll(usageFetched.values.toList())
+        }
+        val newEvents = usageFetched.keys.count { it !in existingIds }
+        val purged = existingIds.count { it !in usageFetched }
 
         val expiring7d = packages
             .filter { it.status == 0 && it.remain > 0 && it.cycleEndAt in 1..(now + 7 * DAY_MS) }
@@ -370,70 +385,91 @@ class SyncEngine(context: Context) {
     }
 
     /**
-     * Trae 用量按 30 天窗口分段拉取（该接口实测 30 天窗口可用），时间戳对齐到日边界。
+     * Trae 用量明细（新接口 query_user_usage_primary）。
      *
-     * page_size 先按 100 试，服务端拒绝时（HTTP != 200）自动降回 20 重试同一页，
-     * 拿不准就自愈，不靠猜。
+     * 2026-12 起官网改用这套接口：按日期范围返回会话级用量，同一会话跨天时，
+     * 查询区间不同返回的 usage_amount 也不同（各区间求和与 query_user_usage_window 完全一致），
+     * 所以按天逐个查询，才能拿到每天的准确拆分；旧接口 query_user_usage_group_by_session 已滞后。
+     *
+     * 单页上限 20 条，翻页用响应里的 next_cursor 回传请求体 cursor。
+     * 任意一天失败就整体失败（抛异常），让上层保留旧数据，避免半截数据把日历清空。
      */
     private suspend fun fetchTraeUsage(
         accountId: String,
         client: TraeClient,
+        startDate: LocalDate,
+        endDate: LocalDate,
     ): LinkedHashMap<String, UsageEventEntity> {
-        val nowSec = System.currentTimeMillis() / 1000
-        val collected = LinkedHashMap<String, UsageEventEntity>()
-        var pageSize = TRAE_PAGE_SIZE_MAX
-
-        for (back in 0 until TRAE_WINDOWS) {
-            val windowEnd = ((nowSec / 86400) + 1) * 86400 - 1 - back * TRAE_WINDOW_DAYS * 86400
-            val windowStart = windowEnd - TRAE_WINDOW_DAYS * 86400 + 1
-
-            var pageNum = 1
-            var got = 0
-            var total = Int.MAX_VALUE
-
-            while (pageNum <= TRAE_MAX_PAGES && got < total) {
-                val body = JSONObject().apply {
-                    put("start_time", windowStart)
-                    put("end_time", windowEnd)
-                    put("page_num", pageNum)
-                    put("page_size", pageSize)
-                    put("usage_type", JSONArray(listOf(7)))
-                }.toString()
-
-                val resp = client.post(TraeEndpoints.USAGE, body)
-                if (resp.code != 200) {
-                    if (pageSize > TRAE_PAGE_SIZE_MIN) {
-                        Log.d(TAG, "trae usage page_size=$pageSize 被拒(HTTP ${resp.code})，降回 $TRAE_PAGE_SIZE_MIN")
-                        pageSize = TRAE_PAGE_SIZE_MIN
-                        continue
-                    }
-                    Log.w(TAG, "trae usage 失败 HTTP ${resp.code}")
-                    break
+        val days = generateSequence(startDate) { it.plusDays(1) }
+            .takeWhile { !it.isAfter(endDate) }
+            .toList()
+        val semaphore = Semaphore(TRAE_USAGE_CONCURRENCY)
+        val perDay = coroutineScope {
+            days.map { date ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit { fetchTraeUsageDay(accountId, client, date) }
                 }
-
-                val (serverTotal, rows) = TraeParser.parseUsage(resp.body)
-                total = serverTotal
-                if (rows.isEmpty()) break
-
-                rows.forEach { r ->
-                    if (r.dayKey.isBlank()) return@forEach
-                    collected[r.requestId] = UsageEventEntity(
-                        requestId = r.requestId,
-                        accountId = accountId,
-                        requestAt = r.requestAt,
-                        dayKey = r.dayKey,
-                        monthKey = r.monthKey,
-                        credit = r.credit,
-                        model = r.model,
-                        client = "Trae",
-                        subscribeType = "",
-                    )
-                }
-                got += rows.size
-                pageNum++
-            }
+            }.awaitAll()
         }
+        val collected = LinkedHashMap<String, UsageEventEntity>()
+        perDay.forEach { rows -> rows.forEach { collected[it.requestId] = it } }
         return collected
+    }
+
+    private suspend fun fetchTraeUsageDay(
+        accountId: String,
+        client: TraeClient,
+        date: LocalDate,
+    ): List<UsageEventEntity> {
+        val dayText = date.toString()
+        val zone = ZoneId.systemDefault()
+        val out = ArrayList<UsageEventEntity>()
+        var cursor = ""
+        var page = 0
+        while (page < TRAE_MAX_PAGES_PER_DAY) {
+            val body = JSONObject().apply {
+                put("start_date", dayText)
+                put("end_date", dayText)
+                put("sort_order", "desc")
+                put("page_size", TRAE_PAGE_SIZE)
+                if (cursor.isNotBlank()) put("cursor", cursor)
+            }.toString()
+
+            val data = TraeParser.parseUsagePrimary(postTraeUsage(client, body))
+            data.rows.forEach { r ->
+                val requestAt = if (r.requestAt > 0) r.requestAt
+                else date.atStartOfDay(zone).toInstant().toEpochMilli()
+                out += UsageEventEntity(
+                    // 同一会话跨天会出现在多天结果里，拼上日期作主键避免互相覆盖
+                    requestId = "$dayText:${r.requestId}",
+                    accountId = accountId,
+                    requestAt = requestAt,
+                    dayKey = dayText,
+                    monthKey = dayText.take(7),
+                    credit = r.credit,
+                    model = r.model,
+                    client = "Trae",
+                    subscribeType = "",
+                )
+            }
+            page++
+            if (!data.hasMore || data.nextCursor.isBlank() || data.nextCursor == cursor) break
+            cursor = data.nextCursor
+        }
+        return out
+    }
+
+    /** 单日用量请求，带简单重试；最终失败抛异常让整次同步回滚 */
+    private suspend fun postTraeUsage(client: TraeClient, body: String): String {
+        var lastCode = -1
+        repeat(3) { attempt ->
+            val resp = client.post(TraeEndpoints.USAGE_PRIMARY, body)
+            if (resp.code == 200) return resp.body
+            lastCode = resp.code
+            Log.w(TAG, "trae usage primary 被拒 HTTP ${resp.code}（第 ${attempt + 1} 次）")
+            if (attempt < 2) delay(300L * (attempt + 1))
+        }
+        throw IllegalStateException("Trae 用量接口返回异常（HTTP $lastCode）")
     }
 
     companion object {
@@ -442,13 +478,14 @@ class SyncEngine(context: Context) {
 
         private const val TRAE_WINDOW_DAYS = 30L
 
-        /** 只要最近一个月，一个 30 天窗口就够 */
-        private const val TRAE_WINDOWS = 1
+        /** 新接口 page_size 上限 20，再大直接 400 */
+        private const val TRAE_PAGE_SIZE = 20
 
-        /** 先按 100 试，被拒就降到 20 */
-        private const val TRAE_PAGE_SIZE_MAX = 100
-        private const val TRAE_PAGE_SIZE_MIN = 20
-        private const val TRAE_MAX_PAGES = 50
+        /** 同一天最多翻几页（200 个会话） */
+        private const val TRAE_MAX_PAGES_PER_DAY = 10
+
+        /** 逐日拉取的并发度，利用 OkHttp 同域连接但不过度压接口 */
+        private const val TRAE_USAGE_CONCURRENCY = 4
 
         /**
          * 应用只需要最近一个月的数据：
@@ -465,8 +502,9 @@ class SyncEngine(context: Context) {
                 .toInstant()
                 .toEpochMilli()
 
-        /** Trae 只拉一个 30 天窗口，保留期对齐窗口长度 */
-        private const val RETENTION_DAYS = 30L
+        /** 覆盖最近 30 天 + 当月 1 号（用量日历按整月展示） */
+        private fun traeUsageStartDate(today: LocalDate): LocalDate =
+            minOf(today.minusDays(TRAE_WINDOW_DAYS - 1), today.withDayOfMonth(1))
 
         private const val PAGE_SIZE = 1000
         private const val MAX_PAGES_PER_MONTH = 5

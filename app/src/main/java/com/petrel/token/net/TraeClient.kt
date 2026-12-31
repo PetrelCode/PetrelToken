@@ -24,8 +24,12 @@ object TraeEndpoints {
     /** body `{}`：已到期权益 */
     const val EXPIRED = "/trae/api/v2/pay/expired_ents"
 
-    /** 用量明细（按会话聚合），秒级时间戳 + snake_case 分页，page_size 上限 20 */
-    const val USAGE = "/trae/api/v1/pay/query_user_usage_group_by_session"
+    /**
+     * 用量明细（按会话聚合）。2026-12 起官网改用这套新接口：
+     * body `{"start_date":"yyyy-MM-dd","end_date":"yyyy-MM-dd","sort_order":"desc","page_size":20}`，
+     * 单页上限 20、单次范围上限 31 天，翻页用响应里的 `next_cursor` 回传 `cursor`。
+     */
+    const val USAGE_PRIMARY = "/trae/api/v1/pay/query_user_usage_primary"
 
     /** 每日签到状态。body `{"req_source":1}`，响应是扁平结构（没有 code/data 包裹） */
     const val CHECKIN_STATUS = "/trae/api/v2/ug/checkin_credits/status"
@@ -95,6 +99,30 @@ class TraeClient(private val cookie: String) {
         return raw(path, bodyJson, authorized = true, extraHeaders = extraHeaders)
     }
 
+    /**
+     * 桌面客户端谱系的接口（签到）专用请求。
+     *
+     * 官方桌面端只带 Authorization / X-Device-Id / X-User-Region 等最小头集合，
+     * 不带网页端的 Origin / Referer / 浏览器 UA / Cookie；沿用网页端请求头
+     * 会让 claim 返回 9004/9074。
+     */
+    fun postUg(
+        path: String,
+        bodyJson: String,
+        extraHeaders: Map<String, String> = emptyMap(),
+    ): Resp {
+        if (jwt == null) ensureToken()
+        val builder = Request.Builder()
+            .url(TraeEndpoints.ORIGIN + path)
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json")
+            .header("User-Agent", DESKTOP_UA)
+            .post(bodyJson.toRequestBody(media))
+        jwt?.let { builder.header("Authorization", "Cloud-IDE-JWT $it") }
+        extraHeaders.forEach { (k, v) -> builder.header(k, v) }
+        return execute(builder.build())
+    }
+
     /** 诊断用：JWT 载荷的字段路径（只回键名，不回值） */
     fun jwtClaimKeys(): String = jwt?.let { claimsOf(it) }?.let { dumpKeys(it, "", 0) } ?: "-"
 
@@ -151,7 +179,10 @@ class TraeClient(private val cookie: String) {
             var token = resp.headers["x-jwt-token"] ?: resp.headers["authorization"]
             if (token.isNullOrBlank()) token = findJwtInBody(resp.body)
             if (token.isNullOrBlank()) {
-                Log.d(TAG, "trae jwt 未找到：code=${resp.code} body=${resp.body.take(200)}")
+                Log.d(
+                    TAG,
+                    "trae jwt 未找到：code=${resp.code} body=${resp.body.take(200)} cookie_keys=${cookieKeys()}"
+                )
                 return null
             }
             if (token.startsWith("Cloud-IDE-JWT")) token = token.substringAfter(" ").trim()
@@ -183,12 +214,15 @@ class TraeClient(private val cookie: String) {
         }
         extraHeaders.forEach { (k, v) -> builder.header(k, v) }
 
-        HTTP.newCall(builder.build()).execute().use { response ->
+        return execute(builder.build())
+    }
+
+    private fun execute(request: Request): Resp =
+        HTTP.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             val headers = response.headers.toMap().mapKeys { it.key.lowercase() }
-            return Resp(response.code, text, headers)
+            Resp(response.code, text, headers)
         }
-    }
 
     private fun claimsOf(jwt: String): JSONObject? = runCatching {
         val parts = jwt.split(".")
@@ -227,6 +261,9 @@ class TraeClient(private val cookie: String) {
         const val PC_UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
                 "(KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36 Edg/156.0.0.0"
+
+        /** 桌面客户端 UA：签到接口按客户端谱系校验，浏览器 UA 会被判为参数错误 */
+        const val DESKTOP_UA = "Trae/0.1.43"
 
         val HTTP: OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)

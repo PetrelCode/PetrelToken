@@ -18,7 +18,19 @@ import org.json.JSONObject
  */
 object TraeCheckin {
 
-    const val REQ_BODY = "{\"req_source\":1}"
+    /** 签到接口必须带 req_source=2；空对象或旧版 req_source=1 会被判参数错误 */
+    const val REQ_BODY = "{\"req_source\":2}"
+    private const val REQ_BODY_EMPTY = "{}"
+    private const val REQ_BODY_LEGACY = "{\"req_source\":1}"
+
+    private val BODY_CANDIDATES = listOf(REQ_BODY, REQ_BODY_EMPTY, REQ_BODY_LEGACY)
+
+    private data class Posted(
+        val resp: TraeClient.Resp,
+        val json: JSONObject?,
+        val err: Int?,
+        val payload: String,
+    )
 
     enum class State { CLAIMED, ALREADY, FAILED }
 
@@ -37,15 +49,21 @@ object TraeCheckin {
         // 缺 x-user-id 时 claim 必回 9004（"order parameters are incorrect"）。
         // 这个值在 JWT 载荷里，不是 body 参数——换 payload 是没用的。
         // 必须先换到 JWT，否则本地还没有载荷可解析。
-        client.ensureToken()
+        val token = client.ensureToken()
         val uid = client.userId()
-        val deviceId = uid?.let { deriveDeviceId(it) }
+        if (token.isNullOrBlank() || uid.isNullOrBlank()) {
+            val msg = "登录态已过期，请重新登录 Trae"
+            return Outcome(
+                state = State.FAILED,
+                message = msg,
+                summary = "VERDICT: FAILED：未取得 JWT / 用户标识（Cookie 可能已过期）\n本次未发送 claim，重新登录后再试。",
+            )
+        }
+        val deviceId = deriveDeviceId(uid)
         val headers = buildMap {
-            if (!uid.isNullOrBlank()) {
-                put("x-user-id", uid)
-                put("X-User-Region", "CN")
-            }
-            // claim 缺这个头必回 9004（status 不需要）
+            put("x-user-id", uid)
+            put("X-User-Region", "CN")
+            // claim 缺这个头必回 9004
             if (!deviceId.isNullOrBlank()) put("X-Device-Id", deviceId)
         }
         Log.d(
@@ -57,8 +75,10 @@ object TraeCheckin {
             Log.d("Petrel", "trae checkin 缺少标识 jwt_keys=" + client.jwtClaimKeys())
         }
 
-        val status = client.post(TraeEndpoints.CHECKIN_STATUS, REQ_BODY, headers)
-        val statusJson = runCatching { JSONObject(status.body) }.getOrNull()
+        val posted = queryStatus(client, headers)
+        val status = posted.resp
+        val statusJson = posted.json
+        val statusErr = posted.err
 
         if (status.code !in 200..299 || statusJson == null) {
             return Outcome(
@@ -70,13 +90,12 @@ object TraeCheckin {
             )
         }
 
-        // 状态接口也会用 code 报错（9004 = 用户头/鉴权，9074 = 设备指纹）。
+        // 状态接口也会用 code 报错（9004 = 用户头/鉴权，9074 = 设备指纹/限流）。
         // HTTP 200 不代表成功，这里先卡住，避免白跑一次 claim。
-        val statusErr = errorCode(statusJson)
         if (statusErr != null && statusErr != 0) {
             return Outcome(
                 state = State.FAILED,
-                message = ("签到状态查询失败：error_code=" + statusErr + " " + msgOf(statusJson)).trim(),
+                message = statusFailure(statusErr, msgOf(statusJson)),
                 summary = buildSummary("FAILED：status error_code=" + statusErr, status, null, null),
                 statusHttp = status.code,
                 statusBody = status.body,
@@ -93,16 +112,26 @@ object TraeCheckin {
             )
         }
 
-        // 领取 payload 各客户端实现不同：社区里有 `{"req_source":1}`，也有 `{}`。
-        // 实测 `req_source` 会返回 9004（"order parameters are incorrect"），
-        // 所以失败时必须换 body 重试——9004 是 HTTP 200 里的业务码，不能只看 HTTP。
+        // enable=false 表示活动未对该账号开放，此时 claim 必然失败
+        if (statusJson.has("enable") && !statusJson.optBoolean("enable", true)) {
+            return Outcome(
+                state = State.FAILED,
+                message = "今日签到活动未开放",
+                summary = buildSummary("FAILED：enable=false", status, null, null),
+                statusHttp = status.code,
+                statusBody = status.body,
+            )
+        }
+
+        // 领取 payload 各客户端实现不同：当前接口用 `{}`，旧实现用 `{"req_source":1}`。
+        // 失败时换 body 重试，避免把业务码（HTTP 200 里的 9004）误当成功。
         var claimResp: TraeClient.Resp? = null
         var claimJson: JSONObject? = null
         var claimErr: Int? = null
         var claimPayload = REQ_BODY
 
-        for (body in listOf(REQ_BODY, "{}")) {
-            val resp = client.post(TraeEndpoints.CHECKIN_CLAIM, body, headers)
+        for (body in BODY_CANDIDATES) {
+            val resp = client.postUg(TraeEndpoints.CHECKIN_CLAIM, body, headers)
             val json = runCatching { JSONObject(resp.body) }.getOrNull()
             val code = errorCode(json)
             claimResp = resp
@@ -110,14 +139,43 @@ object TraeCheckin {
             claimErr = code
             claimPayload = body
             if (resp.code in 200..299 && (code == null || code == 0)) break
+            // 只有 HTTP 2xx 的业务错误才值得换 body；HTTP 层失败换 body 没意义
+            if (resp.code !in 200..299 || json == null) break
         }
 
         val claim = claimResp ?: throw IllegalStateException("claim 未发出")
 
         if (claimErr != null && claimErr != 0) {
+            // 新版 claim 里 9004 / 9095 可能表示今日已签或设备今日已签，
+            // 不能直接判失败：复查一次 status，checked_in=true 就按已签到处理。
+            if (claimErr == 9004 || claimErr == 9095) {
+                val recheck = runCatching { queryStatus(client, headers) }.getOrNull()
+                val reJson = recheck?.json
+                if (recheck != null &&
+                    recheck.resp.code in 200..299 &&
+                    reJson != null &&
+                    reJson.optBoolean("checked_in", false)
+                ) {
+                    return Outcome(
+                        state = State.ALREADY,
+                        message = "今天已签到，余额无变化",
+                        summary = buildSummary(
+                            "ALREADY：claim error_code=$claimErr，复查 checked_in=true",
+                            status,
+                            claim,
+                            claimJson,
+                            claimPayload,
+                        ),
+                        statusHttp = status.code,
+                        statusBody = status.body,
+                        claimHttp = claim.code,
+                        claimBody = claim.body,
+                    )
+                }
+            }
             return Outcome(
                 state = State.FAILED,
-                message = ("签到失败：error_code=" + claimErr + " " + msgOf(claimJson)).trim(),
+                message = claimFailure(claimErr, msgOf(claimJson)),
                 summary = buildSummary("FAILED：error_code=" + claimErr, status, claim, claimJson, claimPayload),
                 statusHttp = status.code,
                 statusBody = status.body,
@@ -138,8 +196,8 @@ object TraeCheckin {
             )
         }
 
-        // claim 响应没有积分字段，退回状态接口的 credits，供签到记录显示本次领取额
-        val credits = creditsOf(claimJson) ?: statusJson?.optInt("credits", -1)?.takeIf { it >= 0 }
+        // claim 响应没有积分字段时，退回状态接口的 credits，供签到记录显示本次领取额
+        val credits = creditsOf(claimJson) ?: creditsOf(statusJson)
         return Outcome(
             state = State.CLAIMED,
             message = claimMessage(credits, statusJson),
@@ -161,31 +219,67 @@ object TraeCheckin {
     )
 
     fun status(client: TraeClient): Status {
-        client.ensureToken()
+        val token = client.ensureToken()
         val uid = client.userId()
-        val deviceId = uid?.let { deriveDeviceId(it) }
+        if (token.isNullOrBlank() || uid.isNullOrBlank()) {
+            return Status(null, null, "登录态已过期，请重新登录 Trae")
+        }
+        val deviceId = deriveDeviceId(uid)
         val headers = buildMap {
-            if (!uid.isNullOrBlank()) {
-                put("x-user-id", uid)
-                put("X-User-Region", "CN")
-            }
+            put("x-user-id", uid)
+            put("X-User-Region", "CN")
             if (!deviceId.isNullOrBlank()) put("X-Device-Id", deviceId)
         }
 
-        val response = client.post(TraeEndpoints.CHECKIN_STATUS, REQ_BODY, headers)
-        val json = runCatching { JSONObject(response.body) }.getOrNull()
+        val posted = queryStatus(client, headers)
+        val response = posted.resp
+        val json = posted.json
         if (response.code !in 200..299 || json == null) {
             return Status(null, null, "查询失败（HTTP ${response.code}）")
         }
-        val err = errorCode(json)
+        val err = posted.err
         if (err != null && err != 0) {
-            return Status(null, null, ("查询失败：error_code=$err " + msgOf(json)).trim())
+            return Status(null, null, statusFailure(err, msgOf(json)))
+        }
+        if (json.has("enable") && !json.optBoolean("enable", true)) {
+            return Status(null, null, "今日签到活动未开放")
         }
         return Status(
             checkedIn = json.optBoolean("checked_in", false),
-            credits = json.optInt("credits", -1).takeIf { it >= 0 },
+            credits = creditsOf(json),
             message = "",
         )
+    }
+
+    /**
+     * 查签到状态，body 先用 `{}`，业务报错时回退旧版 `{"req_source":1}`。
+     * HTTP 层失败或响应不是 JSON 时重试 body 没意义，直接返回。
+     */
+    private fun queryStatus(client: TraeClient, headers: Map<String, String>): Posted {
+        var last: Posted? = null
+        for (body in BODY_CANDIDATES) {
+            val resp = client.postUg(TraeEndpoints.CHECKIN_STATUS, body, headers)
+            val json = runCatching { JSONObject(resp.body) }.getOrNull()
+            val err = errorCode(json)
+            val posted = Posted(resp, json, err, body)
+            last = posted
+            if (resp.code in 200..299 && json != null && (err == null || err == 0)) return posted
+            if (resp.code !in 200..299 || json == null) break
+        }
+        return last ?: throw IllegalStateException("status 未发出")
+    }
+
+    private fun statusFailure(code: Int, msg: String): String = when (code) {
+        9004 -> "签到状态查询失败：登录态无效（9004），请重新登录"
+        9074 -> "签到状态查询失败：设备校验未通过（9074），请稍后重试"
+        else -> ("签到状态查询失败：error_code=" + code + " " + msg).trim()
+    }
+
+    private fun claimFailure(code: Int, msg: String): String = when (code) {
+        9004 -> "签到失败：设备未通过校验（9004），请重新登录后再试"
+        9074 -> "签到失败：设备校验未通过或参与用户太多（9074），请稍后重试"
+        9095 -> "签到失败：当前设备今日已签到（9095）"
+        else -> ("签到失败：error_code=" + code + " " + msg).trim()
     }
 
     private fun buildSummary(
@@ -273,10 +367,18 @@ object TraeCheckin {
 
     private fun creditsOf(json: JSONObject?): Int? {
         if (json == null) return null
-        for (key in listOf("credit", "credits", "credit_amount", "reward_credit", "amount", "today_credit")) {
-            val v = json.opt(key)
-            if (v is Number) return v.toInt()
-            if (v is String) v.toIntOrNull()?.let { return it }
+        // claim 的积分可能包在 data.points 里，状态接口是顶层 credits
+        val sources = listOfNotNull(json, json.optJSONObject("data"))
+        for (src in sources) {
+            for (key in listOf(
+                "credit", "credits", "credit_amount", "reward_credit",
+                "amount", "today_credit", "points",
+            )) {
+                when (val v = src.opt(key)) {
+                    is Number -> return v.toInt()
+                    is String -> v.toIntOrNull()?.let { return it }
+                }
+            }
         }
         return null
     }

@@ -85,6 +85,10 @@ interface UsageDao {
     @Query("SELECT COUNT(*) FROM usage_event WHERE accountId = :accountId")
     suspend fun count(accountId: String): Int
 
+    /** 已有明细 id，替换后用于统计新增/清理条数 */
+    @Query("SELECT requestId FROM usage_event WHERE accountId = :accountId")
+    suspend fun ids(accountId: String): List<String>
+
     /** 「清除缓存」弹窗里要写清楚会清掉多少条 */
     @Query("SELECT COUNT(*) FROM usage_event")
     suspend fun countAll(): Int

@@ -5,6 +5,8 @@ captures/
 .externalNativeBuild/
 .cxx/
 .kotlin/
+bin/
+obj/
 
 # ── IDE / 系统文件 ─────────────────────────────────
 .idea/

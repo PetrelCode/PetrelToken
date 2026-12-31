@@ -68,8 +68,18 @@ object ProbeWebView {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    fun create(ctx: Context, captureEnabled: Boolean = true): WebView {
+    fun create(
+        ctx: Context,
+        captureEnabled: Boolean = true,
+        onPageFinished: ((WebView, String?) -> Unit)? = null,
+    ): WebView {
         val wv = WebView(ctx)
+        // Compose AndroidView 默认给子 View 的 LayoutParams 是 WRAP_CONTENT，
+        // WebView 会据此告诉 Blink 视口高度为 0，页面里的 100vh 全部变成 0（整页被裁成空白）。
+        wv.layoutParams = android.view.ViewGroup.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+        )
 
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
@@ -138,6 +148,7 @@ object ProbeWebView {
                 CookieManager.getInstance().flush()
                 Log.d(TAG, "loaded -> $url")
                 ProbeLog.log("PAGE", url.orEmpty())
+                onPageFinished?.invoke(view, url)
             }
         }
 
