@@ -31,11 +31,19 @@ object TraeEndpoints {
      */
     const val USAGE_PRIMARY = "/trae/api/v1/pay/query_user_usage_primary"
 
-    /** 每日签到状态。body `{"req_source":1}`，响应是扁平结构（没有 code/data 包裹） */
+    /** 每日签到状态。body `{"req_source":2}`，响应是扁平结构（没有 code/data 包裹） */
     const val CHECKIN_STATUS = "/trae/api/v2/ug/checkin_credits/status"
 
-    /** 每日签到领取。body 与状态接口一致；部分实现用空 body，失败时会回退重试 */
+    /** 每日签到领取。body 与状态接口一致 */
     const val CHECKIN_CLAIM = "/trae/api/v2/ug/checkin_credits/claim"
+
+    /**
+     * 网页端 UA。Cookie 是从这个 UA 的会话导出的，必须保持一致，
+     * 否则服务端可能判定 401（CodeBuddy 实测踩过，Trae 登录也复用同一 UA）。
+     */
+    const val PC_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36 Edg/156.0.0.0"
 }
 
 /**
@@ -202,7 +210,7 @@ class TraeClient(private val cookie: String) {
         val builder = Request.Builder()
             .url(TraeEndpoints.ORIGIN + path)
             .header("Cookie", cookie)
-            .header("User-Agent", PC_UA)
+            .header("User-Agent", TraeEndpoints.PC_UA)
             .header("Content-Type", "application/json")
             .header("Accept", "application/json, text/plain, */*")
             .header("Origin", "https://www.trae.cn")
@@ -255,14 +263,8 @@ class TraeClient(private val cookie: String) {
         const val TAG = "Petrel"
 
         /**
-         * 从抓包环境抄来的 PC UA。Cookie 是从这个浏览器导出的，
-         * UA 必须一致，否则会被判 401（CodeBuddy 实测踩过）。
+         * 桌面客户端 UA：签到接口按客户端谱系校验，浏览器 UA 会被判为参数错误
          */
-        const val PC_UA =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-                "(KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36 Edg/156.0.0.0"
-
-        /** 桌面客户端 UA：签到接口按客户端谱系校验，浏览器 UA 会被判为参数错误 */
         const val DESKTOP_UA = "Trae/0.1.43"
 
         val HTTP: OkHttpClient = OkHttpClient.Builder()

@@ -27,8 +27,8 @@ android {
         applicationId = "com.petrel.token"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.1.2"
     }
 
     signingConfigs {
@@ -72,7 +72,7 @@ android {
     }
 }
 
-// release 产物按应用名 + 版本号命名：PetrelToken-0.1.1.apk
+// release 产物按应用名 + 版本号命名：PetrelToken-0.1.2.apk
 androidComponents {
     onVariants { variant ->
         if (variant.buildType == "release") {
